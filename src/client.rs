@@ -1,11 +1,13 @@
 use std::{
-    io::Read, net::{TcpListener, TcpStream}, os::fd::{AsRawFd, FromRawFd, RawFd}
+    io::{Read, Write}, net::{TcpListener, TcpStream}, os::fd::{AsRawFd, FromRawFd, RawFd}
 };
+use log::{info, debug, error};
 
 pub struct Client {
     pub fd: RawFd,
     pub stream: TcpStream,
     pub read_buffer: Vec<u8>,
+    pub write_buffer: Vec<u8>,
     pub closed: bool,
 }
 
@@ -16,6 +18,7 @@ impl Client {
             fd,
             stream,
             read_buffer: Vec::with_capacity(1024),
+            write_buffer: Vec::with_capacity(1024),
             closed: false,
         }
     }
@@ -26,7 +29,7 @@ pub fn accept_tcp_handler(el: &mut crate::ae::EventLoop, fd: RawFd) {
     loop {
         match listener.accept() {
             Ok((stream, addr)) => {
-                println!("accepted connection from {}", addr);
+                info!("accepted connection from {}", addr);
                 stream.set_nonblocking(true).unwrap();
                 let client = Client::new(stream);
                 let cfd = client.fd;
@@ -38,7 +41,7 @@ pub fn accept_tcp_handler(el: &mut crate::ae::EventLoop, fd: RawFd) {
                 break;
             }
             Err(e) => {
-                eprintln!("error accepting connection: {}", e);
+                error!("error accepting connection: {}", e);
                 break;
             }
         }
@@ -51,7 +54,7 @@ pub fn read_from_client(el: &mut crate::ae::EventLoop, fd: RawFd) {
     let client = match el.clients.get_mut(&fd) {
         Some(c) => c,
         None => {
-            eprintln!("client with fd {} not found", fd);
+            error!("client with fd {} not found", fd);
             return;
         }
     };
@@ -59,21 +62,57 @@ pub fn read_from_client(el: &mut crate::ae::EventLoop, fd: RawFd) {
     let mut buf = [0u8; 1024];
     match client.stream.read(&mut buf) {
         Ok(0) => {
-            println!("client with fd {} closed connection", fd);
+            info!("client with fd {} closed connection", fd);
             client.closed = true;
         },
         Ok(n) => {
-            println!("read {} bytes from client with fd {}", n, fd);
+            debug!("read {} bytes from client with fd {}", n, fd);
             client.read_buffer.extend_from_slice(&buf[..n]);
-            println!("msg: {}", String::from_utf8_lossy(&client.read_buffer));
+
+            // write back
+            client.write_buffer.extend_from_slice(&buf[..n]);
+            debug!("msg: {}", String::from_utf8_lossy(&client.read_buffer));
+            el.create_file_event(fd, None, Some(write_to_client));
         }
         Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
             // No more data to read
         },
         Err(e) => {
-            eprintln!("error reading from client with fd {}: {}", fd, e);
+            error!("error reading from client with fd {}: {}", fd, e);
             client.closed = true;
         }
     }
 
+}
+
+pub fn write_to_client(el: &mut crate::ae::EventLoop, fd: RawFd) {
+    let client = match el.clients.get_mut(&fd) {
+        Some(c) => c,
+        None => {
+            error!("client with fd {} not found", fd);
+            return;
+        }
+    };
+
+    if client.write_buffer.is_empty() {
+        el.delete_ae_event(fd, false, true);
+        return;
+    }
+
+    match client.stream.write(&client.write_buffer){
+        Ok(n) => {
+            debug!("wrote {} bytes to client with fd {}", n, fd);
+            client.write_buffer.drain(..n);
+            if client.write_buffer.is_empty() {
+                el.delete_ae_event(fd, false, true);
+            }
+        }
+        Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+            // Can't write right now, will try again later
+        }
+        Err(e) => {
+            error!("error writing to client with fd {}: {}", fd, e);
+            client.closed = true;
+        }
+    }
 }

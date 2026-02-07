@@ -1,4 +1,5 @@
 use std::{collections::HashMap, os::fd::RawFd};
+use log::{debug, error};
 
 use crate::client::Client;
 
@@ -102,7 +103,7 @@ impl EventLoop {
     }
 
     pub fn run(&mut self) {
-        println!("Event loop started, stop: {}", self.stop);
+        debug!("Event loop started, stop: {}", self.stop);
         while !self.stop {
             self.process_events();
         }
@@ -127,25 +128,31 @@ impl EventLoop {
         }
 
 
-        let res = unsafe { select(max_fd + 1, &read_fds as *const FdSet as *mut FdSet, &write_fds as *const FdSet as *mut FdSet, std::ptr::null_mut(), std::ptr::null_mut()) };
+        let res = unsafe { 
+            select(max_fd + 1, &mut read_fds, &mut write_fds, std::ptr::null_mut(), std::ptr::null_mut()) };
         if res < 0 {
-            eprintln!("select error: {}", std::io::Error::last_os_error());
+            error!("select error: {}", std::io::Error::last_os_error());
             return;
         }
 
-        println!("select returned {}, stop: {}", res, self.stop);
+        debug!("select returned {}, stop: {}", res, self.stop);
 
         let fds: Vec<RawFd> = self.file_events.keys().cloned().collect();
-        println!("Processing events for fds: {:?}", fds);
+        debug!("Processing events for fds: {:?}", fds);
         for fd in fds {
             let (readable, writable) = match self.file_events.get(&fd) {
                 Some(fe) => (fe.readable, fe.writable),
                 None => continue,
             };
-            if let Some(read_cb) = readable {
+            if readable.is_some() && read_fds.is_set(fd) {
+                debug!("fd {} is readable", fd);
+                let read_cb = readable.unwrap();
                 read_cb(self, fd);
             }
-            if let Some(write_cb) = writable {
+            
+            if writable.is_some() && write_fds.is_set(fd) {
+                debug!("fd {} is writable", fd);
+                let write_cb = writable.unwrap();
                 write_cb(self, fd);
             }
 
@@ -157,7 +164,7 @@ impl EventLoop {
             .map(|(fd, _)| *fd)
             .collect::<Vec<RawFd>>();
         for fd in closed {
-            println!("Cleaning up client {}", fd);
+            debug!("Cleaning up client {}", fd);
             // remove is done is delete_ae_event if both callbacks are None
             self.delete_ae_event(fd, true, true);
             self.clients.remove(&fd);
