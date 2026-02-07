@@ -1,1 +1,24 @@
+# Rust build artifacts
 /target
+target/
+
+# Cargo lock file (optional - include for binaries, exclude for libraries)
+# Cargo.lock
+
+# Debug files
+*.pdb
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# OS files
+Thumbs.db
+
+# Backup files
+*.bak
+*.orig
