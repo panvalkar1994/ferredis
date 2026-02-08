@@ -7,6 +7,58 @@ pub enum RESPValue {
     Null
 }
 
+trait Serialize {
+    fn serialize(&self) -> Vec<u8>;
+}
+
+impl Serialize for RESPValue {
+    fn serialize(&self) -> Vec<u8> {
+        match self {
+            RESPValue::SimpleString(s) => {
+                let mut result = Vec::with_capacity(1+s.len()+2);
+                result.push(b'+');
+                result.extend_from_slice(s.as_bytes());
+                result.extend_from_slice(b"\r\n");
+                result
+            }
+            RESPValue::BulkString(bytes) => {
+                let mut result = Vec::with_capacity(1+bytes.len().to_string().len()+2+bytes.len()+2);
+                result.push(b'$');
+                result.extend_from_slice(bytes.len().to_string().as_bytes());
+                result.extend_from_slice(b"\r\n");
+                result.extend_from_slice(bytes);
+                result.extend_from_slice(b"\r\n");
+                result
+            }
+            RESPValue::Array(arr) => {
+                let mut result = Vec::new();
+                result.push(b'*');
+                result.extend_from_slice(arr.len().to_string().as_bytes());
+                result.extend_from_slice(b"\r\n");
+                for item in arr {
+                    result.extend_from_slice(&item.serialize());
+                }
+                result
+            }
+            RESPValue::Integer(n) => {
+                let mut result = Vec::with_capacity(1+n.to_string().len()+2);
+                result.push(b':');
+                result.extend_from_slice(n.to_string().as_bytes());
+                result.extend_from_slice(b"\r\n");
+                result
+            },
+            RESPValue::Error(s) => {
+                let mut result = Vec::with_capacity(1+s.len()+2);
+                result.push(b'-');
+                result.extend_from_slice(s.as_bytes());
+                result.extend_from_slice(b"\r\n");
+                result
+            },
+            RESPValue::Null => b"$-1\r\n".to_vec(),
+        }
+    }
+}
+
 struct Parser {
     buffer: Vec<u8>,
     pos: usize,
@@ -375,6 +427,123 @@ mod tests {
         match result2.unwrap() {
             RESPValue::SimpleString(s) => assert_eq!(s, "PONG"),
             _ => panic!("Expected SimpleString"),
+        }
+    }
+
+    // Serialization tests
+    #[test]
+    fn test_serialize_simple_string() {
+        let value = RESPValue::SimpleString("OK".to_string());
+        let serialized = value.serialize();
+        assert_eq!(serialized, b"+OK\r\n");
+    }
+
+    #[test]
+    fn test_serialize_error() {
+        let value = RESPValue::Error("ERR unknown command".to_string());
+        let serialized = value.serialize();
+        assert_eq!(serialized, b"-ERR unknown command\r\n");
+    }
+
+    #[test]
+    fn test_serialize_integer() {
+        let value = RESPValue::Integer(1000);
+        let serialized = value.serialize();
+        assert_eq!(serialized, b":1000\r\n");
+    }
+
+    #[test]
+    fn test_serialize_bulk_string() {
+        let value = RESPValue::BulkString(b"hello".to_vec());
+        let serialized = value.serialize();
+        assert_eq!(serialized, b"$5\r\nhello\r\n");
+    }
+
+    #[test]
+    fn test_serialize_null() {
+        let value = RESPValue::Null;
+        let serialized = value.serialize();
+        assert_eq!(serialized, b"$-1\r\n");
+    }
+
+    #[test]
+    fn test_serialize_empty_bulk_string() {
+        let value = RESPValue::BulkString(Vec::new());
+        let serialized = value.serialize();
+        assert_eq!(serialized, b"$0\r\n\r\n");
+    }
+
+    #[test]
+    fn test_serialize_array() {
+        let value = RESPValue::Array(vec![
+            RESPValue::BulkString(b"hello".to_vec()),
+            RESPValue::BulkString(b"world".to_vec()),
+        ]);
+        let serialized = value.serialize();
+        assert_eq!(serialized, b"*2\r\n$5\r\nhello\r\n$5\r\nworld\r\n");
+    }
+
+    #[test]
+    fn test_serialize_empty_array() {
+        let value = RESPValue::Array(Vec::new());
+        let serialized = value.serialize();
+        assert_eq!(serialized, b"*0\r\n");
+    }
+
+    #[test]
+    fn test_serialize_mixed_array() {
+        let value = RESPValue::Array(vec![
+            RESPValue::Integer(1),
+            RESPValue::SimpleString("OK".to_string()),
+            RESPValue::BulkString(b"hello".to_vec()),
+        ]);
+        let serialized = value.serialize();
+        assert_eq!(serialized, b"*3\r\n:1\r\n+OK\r\n$5\r\nhello\r\n");
+    }
+
+    #[test]
+    fn test_roundtrip_simple_string() {
+        let original = RESPValue::SimpleString("PONG".to_string());
+        let serialized = original.serialize();
+        let mut parser = Parser::new();
+        let parsed = parser.parse(&serialized).unwrap();
+        match parsed {
+            RESPValue::SimpleString(s) => assert_eq!(s, "PONG"),
+            _ => panic!("Expected SimpleString"),
+        }
+    }
+
+    #[test]
+    fn test_roundtrip_bulk_string() {
+        let original = RESPValue::BulkString(b"test data".to_vec());
+        let serialized = original.serialize();
+        let mut parser = Parser::new();
+        let parsed = parser.parse(&serialized).unwrap();
+        match parsed {
+            RESPValue::BulkString(bytes) => assert_eq!(bytes, b"test data"),
+            _ => panic!("Expected BulkString"),
+        }
+    }
+
+    #[test]
+    fn test_roundtrip_array() {
+        let original = RESPValue::Array(vec![
+            RESPValue::BulkString(b"SET".to_vec()),
+            RESPValue::BulkString(b"key".to_vec()),
+            RESPValue::BulkString(b"value".to_vec()),
+        ]);
+        let serialized = original.serialize();
+        let mut parser = Parser::new();
+        let parsed = parser.parse(&serialized).unwrap();
+        match parsed {
+            RESPValue::Array(arr) => {
+                assert_eq!(arr.len(), 3);
+                match &arr[0] {
+                    RESPValue::BulkString(bytes) => assert_eq!(bytes, b"SET"),
+                    _ => panic!("Expected BulkString"),
+                }
+            }
+            _ => panic!("Expected Array"),
         }
     }
 }
