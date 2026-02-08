@@ -4,7 +4,8 @@ use std::{
     net::TcpStream,
     os::fd::{AsRawFd, RawFd},
 };
-use crate::resp::Parser;
+use crate::resp::{Parser, Serialize};
+use crate::resp::handle_command;
 
 pub struct Client {
     pub fd: RawFd,
@@ -68,16 +69,11 @@ pub fn read_from_client(el: &mut crate::ae::EventLoop, fd: RawFd) {
             client.closed = true;
         }
         Ok(n) => {
-            debug!("read {} bytes from client with fd {}", n, fd);
             client.read_buffer.extend_from_slice(&buf[..n]);
-            if let Some(value) = client.parser.parse(&mut client.read_buffer) {
-                debug!("parsed value: {:?}", value);
-            } else {
-                debug!("incomplete data, waiting for more");
+            while let Some(value) = client.parser.parse(&mut client.read_buffer) {
+                let response = handle_command(value);
+                client.write_buffer.extend_from_slice(&response.serialize());
             }
-            // write back
-            client.write_buffer.extend_from_slice(&buf[..n]);
-            debug!("msg: {}", String::from_utf8_lossy(&client.read_buffer));
             el.create_file_event(fd, None, Some(write_to_client));
         }
         Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {

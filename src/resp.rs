@@ -8,11 +8,11 @@ pub enum RESPValue {
     Null,
 }
 
-trait Serialize {
+pub trait Serialize {
     fn serialize(&self) -> Vec<u8>;
 }
 
-fn handle_command(value: RESPValue) -> RESPValue {
+pub fn handle_command(value: RESPValue) -> RESPValue {
     match value {
         RESPValue::Array(mut items) => {
             if items.is_empty() {
@@ -51,6 +51,7 @@ fn handle_ping(items: Vec<RESPValue>) -> RESPValue {
 
 impl Serialize for RESPValue {
     fn serialize(&self) -> Vec<u8> {
+        println!("Serializing RESPValue: {:?}", self);
         match self {
             RESPValue::SimpleString(s) => {
                 let mut result = Vec::with_capacity(1 + s.len() + 2);
@@ -128,6 +129,10 @@ impl Parser {
     }
 
     pub fn parse(&mut self, buf: &mut Vec<u8>) -> Option<RESPValue> {
+        if buf.is_empty() {
+            return None;
+        }
+        
         let start = self.pos;
         let result = self.parse_value(buf);
         if result.is_some() {
@@ -143,6 +148,7 @@ impl Parser {
 
     fn parse_value(&mut self, buf: &mut Vec<u8>) -> Option<RESPValue> {
         let prev_pos = self.pos;
+        println!("Parsing value at pos {}: {}", self.pos, String::from_utf8_lossy(&buf[self.pos..]));
         let result = match self.peek(buf)? {
             b'+' => {
                 self.next(buf); // consume '+'
