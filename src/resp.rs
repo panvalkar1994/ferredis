@@ -1,3 +1,4 @@
+#[derive(Debug)]
 pub enum RESPValue {
     SimpleString(String),
     BulkString(Vec<u8>),
@@ -9,6 +10,43 @@ pub enum RESPValue {
 
 trait Serialize {
     fn serialize(&self) -> Vec<u8>;
+}
+
+fn handle_command(value: RESPValue) -> RESPValue {
+    match value {
+        RESPValue::Array(mut items) => {
+            if items.is_empty() {
+                return RESPValue::Error("ERR empty command".to_string());
+            }
+            let command = match items.remove(0) {
+                RESPValue::BulkString(bytes) => {
+                    String::from_utf8_lossy(&bytes).to_ascii_uppercase()
+                }
+                _ => return RESPValue::Error("ERR expected bulk string command".to_string()),
+            };
+            match command.as_str() {
+                "PING" => handle_ping(items),
+                _ => RESPValue::Error(format!("ERR unknown command '{}'", command)),
+            }
+        }
+        _ => RESPValue::Error("ERR expected array of command".to_string()),
+    }
+}
+
+fn handle_ping(items: Vec<RESPValue>) -> RESPValue {
+    if items.is_empty() {
+        return RESPValue::SimpleString("PONG".to_string());
+    }
+    match items.len() {
+        0 => RESPValue::SimpleString("PONG".to_string()),
+        1 => match &items[0] {
+            RESPValue::BulkString(bytes) => RESPValue::BulkString(bytes.clone()),
+            _ => RESPValue::Error(
+                "ERR argument for 'PING' must be bulk string or simple string".to_string(),
+            ),
+        },
+        _ => RESPValue::Error("ERR wrong number of arguments for 'PING' command".to_string()),
+    }
 }
 
 impl Serialize for RESPValue {
@@ -60,30 +98,28 @@ impl Serialize for RESPValue {
     }
 }
 
-struct Parser {
-    buffer: Vec<u8>,
+pub struct Parser {
     pos: usize,
 }
 
 impl Parser {
     pub fn new() -> Self {
         Parser {
-            buffer: Vec::new(),
             pos: 0,
         }
     }
 
-    pub fn peek(&self) -> Option<u8> {
-        if self.pos < self.buffer.len() {
-            Some(self.buffer[self.pos])
+    pub fn peek(&self, buf: &Vec<u8>) -> Option<u8> {
+        if self.pos < buf.len() {
+            Some(buf[self.pos])
         } else {
             None
         }
     }
 
-    pub fn next(&mut self) -> Option<u8> {
-        if self.pos < self.buffer.len() {
-            let byte = self.buffer[self.pos];
+    pub fn next(&mut self, buf: &Vec<u8>) -> Option<u8> {
+        if self.pos < buf.len() {
+            let byte = buf[self.pos];
             self.pos += 1;
             Some(byte)
         } else {
@@ -91,43 +127,42 @@ impl Parser {
         }
     }
 
-    pub fn parse(&mut self, data: &[u8]) -> Option<RESPValue> {
-        self.buffer.extend_from_slice(data);
-        let prev_pos = self.pos;
-        let result = self.parse_value();
+    pub fn parse(&mut self, buf: &mut Vec<u8>) -> Option<RESPValue> {
+        let start = self.pos;
+        let result = self.parse_value(buf);
         if result.is_some() {
             // Remove parsed data from buffer
-            self.buffer.drain(0..self.pos);
+            buf.drain(0..self.pos);
             self.pos = 0;
         } else {
-            // If parsing failed, we might have incomplete data, so we keep it in the buffer
-            self.pos = prev_pos;
+            // If parsing failed, we might have incomplete data, so we reset position
+            self.pos = start;
         }
         result
     }
 
-    fn parse_value(&mut self) -> Option<RESPValue> {
+    fn parse_value(&mut self, buf: &mut Vec<u8>) -> Option<RESPValue> {
         let prev_pos = self.pos;
-        let result = match self.peek()? {
+        let result = match self.peek(buf)? {
             b'+' => {
-                self.next(); // consume '+'
-                self.parse_simple_string()
+                self.next(buf); // consume '+'
+                self.parse_simple_string(buf)
             }
             b'$' => {
-                self.next(); // consume '$'
-                self.parse_bulk_string()
+                self.next(buf); // consume '$'
+                self.parse_bulk_string(buf)
             }
             b'*' => {
-                self.next(); // consume '*'
-                self.parse_array()
+                self.next(buf); // consume '*'
+                self.parse_array(buf)
             }
             b':' => {
-                self.next(); // consume ':'
-                self.parse_length().map(|n| RESPValue::Integer(n as i64))
+                self.next(buf); // consume ':'
+                self.parse_length(buf).map(|n| RESPValue::Integer(n as i64))
             }
             b'-' => {
-                self.next(); // consume '-'
-                self.parse_error()
+                self.next(buf); // consume '-'
+                self.parse_error(buf)
             }
             _ => None,
         };
@@ -141,12 +176,12 @@ impl Parser {
         }
     }
 
-    fn parse_error(&mut self) -> Option<RESPValue> {
+    fn parse_error(&mut self, buf: &mut Vec<u8>) -> Option<RESPValue> {
         let mut result = Vec::new();
-        while let Some(byte) = self.next() {
+        while let Some(byte) = self.next(buf) {
             if byte == b'\r' {
-                if self.peek() == Some(b'\n') {
-                    self.next(); // consume '\n'
+                if self.peek(buf) == Some(b'\n') {
+                    self.next(buf); // consume '\n'
                     return String::from_utf8(result).ok().map(RESPValue::Error);
                 } else {
                     // Invalid error string, should end with \r\n
@@ -158,12 +193,12 @@ impl Parser {
         None
     }
 
-    fn parse_simple_string(&mut self) -> Option<RESPValue> {
+    fn parse_simple_string(&mut self, buf: &mut Vec<u8>) -> Option<RESPValue> {
         let mut result = Vec::new();
-        while let Some(byte) = self.next() {
+        while let Some(byte) = self.next(buf) {
             if byte == b'\r' {
-                if self.peek() == Some(b'\n') {
-                    self.next(); // consume '\n'
+                if self.peek(buf) == Some(b'\n') {
+                    self.next(buf); // consume '\n'
                     return String::from_utf8(result).ok().map(RESPValue::SimpleString);
                 } else {
                     // Invalid simple string, should end with \r\n
@@ -175,12 +210,12 @@ impl Parser {
         None
     }
 
-    fn parse_length(&mut self) -> Option<i32> {
+    fn parse_length(&mut self, buf: &mut Vec<u8>) -> Option<i32> {
         let mut length_str = Vec::new();
-        while let Some(byte) = self.next() {
+        while let Some(byte) = self.next(buf) {
             if byte == b'\r' {
-                if self.peek() == Some(b'\n') {
-                    self.next(); // consume '\n'
+                if self.peek(buf) == Some(b'\n') {
+                    self.next(buf); // consume '\n'
                     return String::from_utf8(length_str).ok()?.parse::<i32>().ok();
                 } else {
                     // Invalid length, should end with \r\n
@@ -192,14 +227,14 @@ impl Parser {
         None
     }
 
-    fn parse_bulk_string(&mut self) -> Option<RESPValue> {
-        let length = self.parse_length()?;
+    fn parse_bulk_string(&mut self, buf: &mut Vec<u8>) -> Option<RESPValue> {
+        let length = self.parse_length(buf)?;
         if length < 0 {
             return Some(RESPValue::Null);
         }
         let mut result = Vec::new();
         for _ in 0..length {
-            if let Some(byte) = self.next() {
+            if let Some(byte) = self.next(buf) {
                 result.push(byte);
             } else {
                 // Incomplete bulk string data
@@ -207,25 +242,25 @@ impl Parser {
             }
         }
 
-        if self.peek() != Some(b'\r') {
+        if self.peek(buf) != Some(b'\r') {
             return None;
         }
-        self.next(); // consume '\r'
-        if self.peek() != Some(b'\n') {
+        self.next(buf); // consume '\r'
+        if self.peek(buf) != Some(b'\n') {
             return None;
         }
-        self.next(); // consume '\n'
+        self.next(buf); // consume '\n'
         Some(RESPValue::BulkString(result))
     }
 
-    fn parse_array(&mut self) -> Option<RESPValue> {
-        let length = self.parse_length()?;
+    fn parse_array(&mut self, buf: &mut Vec<u8>) -> Option<RESPValue> {
+        let length = self.parse_length(buf)?;
         if length < 0 {
             return Some(RESPValue::Null);
         }
         let mut result = Vec::new();
         for _ in 0..length {
-            if let Some(value) = self.parse_value() {
+            if let Some(value) = self.parse_value(buf) {
                 result.push(value);
             } else {
                 return None;
@@ -242,7 +277,8 @@ mod tests {
     #[test]
     fn test_parse_simple_string() {
         let mut parser = Parser::new();
-        let result = parser.parse(b"+OK\r\n");
+        let mut buf = b"+OK\r\n".to_vec();
+        let result = parser.parse(&mut buf);
         assert!(result.is_some());
         match result.unwrap() {
             RESPValue::SimpleString(s) => assert_eq!(s, "OK"),
@@ -253,7 +289,8 @@ mod tests {
     #[test]
     fn test_parse_error() {
         let mut parser = Parser::new();
-        let result = parser.parse(b"-ERR unknown command\r\n");
+        let mut buf = b"-ERR unknown command\r\n".to_vec();
+        let result = parser.parse(&mut buf);
         assert!(result.is_some());
         match result.unwrap() {
             RESPValue::Error(s) => assert_eq!(s, "ERR unknown command"),
@@ -264,7 +301,8 @@ mod tests {
     #[test]
     fn test_parse_integer() {
         let mut parser = Parser::new();
-        let result = parser.parse(b":1000\r\n");
+        let mut buf = b":1000\r\n".to_vec();
+        let result = parser.parse(&mut buf);
         assert!(result.is_some());
         match result.unwrap() {
             RESPValue::Integer(n) => assert_eq!(n, 1000),
@@ -275,7 +313,8 @@ mod tests {
     #[test]
     fn test_parse_bulk_string() {
         let mut parser = Parser::new();
-        let result = parser.parse(b"$5\r\nhello\r\n");
+        let mut buf = b"$5\r\nhello\r\n".to_vec();
+        let result = parser.parse(&mut buf);
         assert!(result.is_some());
         match result.unwrap() {
             RESPValue::BulkString(bytes) => assert_eq!(bytes, b"hello"),
@@ -286,7 +325,8 @@ mod tests {
     #[test]
     fn test_parse_null_bulk_string() {
         let mut parser = Parser::new();
-        let result = parser.parse(b"$-1\r\n");
+        let mut buf = b"$-1\r\n".to_vec();
+        let result = parser.parse(&mut buf);
         assert!(result.is_some());
         match result.unwrap() {
             RESPValue::Null => {}
@@ -297,7 +337,8 @@ mod tests {
     #[test]
     fn test_parse_empty_bulk_string() {
         let mut parser = Parser::new();
-        let result = parser.parse(b"$0\r\n\r\n");
+        let mut buf = b"$0\r\n\r\n".to_vec();
+        let result = parser.parse(&mut buf);
         assert!(result.is_some());
         match result.unwrap() {
             RESPValue::BulkString(bytes) => assert_eq!(bytes.len(), 0),
@@ -308,7 +349,8 @@ mod tests {
     #[test]
     fn test_parse_array() {
         let mut parser = Parser::new();
-        let result = parser.parse(b"*2\r\n$5\r\nhello\r\n$5\r\nworld\r\n");
+        let mut buf = b"*2\r\n$5\r\nhello\r\n$5\r\nworld\r\n".to_vec();
+        let result = parser.parse(&mut buf);
         assert!(result.is_some());
         match result.unwrap() {
             RESPValue::Array(arr) => {
@@ -329,7 +371,8 @@ mod tests {
     #[test]
     fn test_parse_empty_array() {
         let mut parser = Parser::new();
-        let result = parser.parse(b"*0\r\n");
+        let mut buf = b"*0\r\n".to_vec();
+        let result = parser.parse(&mut buf);
         assert!(result.is_some());
         match result.unwrap() {
             RESPValue::Array(arr) => assert_eq!(arr.len(), 0),
@@ -340,7 +383,8 @@ mod tests {
     #[test]
     fn test_parse_null_array() {
         let mut parser = Parser::new();
-        let result = parser.parse(b"*-1\r\n");
+        let mut buf = b"*-1\r\n".to_vec();
+        let result = parser.parse(&mut buf);
         assert!(result.is_some());
         match result.unwrap() {
             RESPValue::Null => {}
@@ -351,7 +395,8 @@ mod tests {
     #[test]
     fn test_parse_mixed_array() {
         let mut parser = Parser::new();
-        let result = parser.parse(b"*3\r\n:1\r\n+OK\r\n$5\r\nhello\r\n");
+        let mut buf = b"*3\r\n:1\r\n+OK\r\n$5\r\nhello\r\n".to_vec();
+        let result = parser.parse(&mut buf);
         assert!(result.is_some());
         match result.unwrap() {
             RESPValue::Array(arr) => {
@@ -376,10 +421,12 @@ mod tests {
     #[test]
     fn test_parse_incomplete_data() {
         let mut parser = Parser::new();
-        let result = parser.parse(b"+OK");
+        let mut buf = b"+OK".to_vec();
+        let result = parser.parse(&mut buf);
         assert!(result.is_none());
-        // Add the rest of the data
-        let result = parser.parse(b"\r\n");
+        // Add the rest of the data to the same buffer
+        buf.extend_from_slice(b"\r\n");
+        let result = parser.parse(&mut buf);
         assert!(result.is_some());
         match result.unwrap() {
             RESPValue::SimpleString(s) => assert_eq!(s, "OK"),
@@ -391,7 +438,8 @@ mod tests {
     fn test_parse_redis_command() {
         let mut parser = Parser::new();
         // Typical Redis command: *3\r\n$3\r\nSET\r\n$3\r\nkey\r\n$5\r\nvalue\r\n
-        let result = parser.parse(b"*3\r\n$3\r\nSET\r\n$3\r\nkey\r\n$5\r\nvalue\r\n");
+        let mut buf = b"*3\r\n$3\r\nSET\r\n$3\r\nkey\r\n$5\r\nvalue\r\n".to_vec();
+        let result = parser.parse(&mut buf);
         assert!(result.is_some());
         match result.unwrap() {
             RESPValue::Array(arr) => {
@@ -416,14 +464,16 @@ mod tests {
     #[test]
     fn test_parse_multiple_messages() {
         let mut parser = Parser::new();
-        let result1 = parser.parse(b"+OK\r\n+PONG\r\n");
+        let mut buf = b"+OK\r\n+PONG\r\n".to_vec();
+        let result1 = parser.parse(&mut buf);
         assert!(result1.is_some());
         match result1.unwrap() {
             RESPValue::SimpleString(s) => assert_eq!(s, "OK"),
             _ => panic!("Expected SimpleString"),
         }
 
-        let result2 = parser.parse(b"");
+        // Buffer should have remaining data after first parse
+        let result2 = parser.parse(&mut buf);
         assert!(result2.is_some());
         match result2.unwrap() {
             RESPValue::SimpleString(s) => assert_eq!(s, "PONG"),
@@ -507,7 +557,8 @@ mod tests {
         let original = RESPValue::SimpleString("PONG".to_string());
         let serialized = original.serialize();
         let mut parser = Parser::new();
-        let parsed = parser.parse(&serialized).unwrap();
+        let mut buf = serialized;
+        let parsed = parser.parse(&mut buf).unwrap();
         match parsed {
             RESPValue::SimpleString(s) => assert_eq!(s, "PONG"),
             _ => panic!("Expected SimpleString"),
@@ -519,7 +570,8 @@ mod tests {
         let original = RESPValue::BulkString(b"test data".to_vec());
         let serialized = original.serialize();
         let mut parser = Parser::new();
-        let parsed = parser.parse(&serialized).unwrap();
+        let mut buf = serialized;
+        let parsed = parser.parse(&mut buf).unwrap();
         match parsed {
             RESPValue::BulkString(bytes) => assert_eq!(bytes, b"test data"),
             _ => panic!("Expected BulkString"),
@@ -535,7 +587,8 @@ mod tests {
         ]);
         let serialized = original.serialize();
         let mut parser = Parser::new();
-        let parsed = parser.parse(&serialized).unwrap();
+        let mut buf = serialized;
+        let parsed = parser.parse(&mut buf).unwrap();
         match parsed {
             RESPValue::Array(arr) => {
                 assert_eq!(arr.len(), 3);

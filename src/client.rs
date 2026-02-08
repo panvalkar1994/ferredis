@@ -4,6 +4,7 @@ use std::{
     net::TcpStream,
     os::fd::{AsRawFd, RawFd},
 };
+use crate::resp::Parser;
 
 pub struct Client {
     pub fd: RawFd,
@@ -11,6 +12,7 @@ pub struct Client {
     pub read_buffer: Vec<u8>,
     pub write_buffer: Vec<u8>,
     pub closed: bool,
+    pub parser: Parser,
 }
 
 impl Client {
@@ -22,6 +24,7 @@ impl Client {
             read_buffer: Vec::with_capacity(1024),
             write_buffer: Vec::with_capacity(1024),
             closed: false,
+            parser: Parser::new(),
         }
     }
 }
@@ -67,7 +70,11 @@ pub fn read_from_client(el: &mut crate::ae::EventLoop, fd: RawFd) {
         Ok(n) => {
             debug!("read {} bytes from client with fd {}", n, fd);
             client.read_buffer.extend_from_slice(&buf[..n]);
-
+            if let Some(value) = client.parser.parse(&mut client.read_buffer) {
+                debug!("parsed value: {:?}", value);
+            } else {
+                debug!("incomplete data, waiting for more");
+            }
             // write back
             client.write_buffer.extend_from_slice(&buf[..n]);
             debug!("msg: {}", String::from_utf8_lossy(&client.read_buffer));
