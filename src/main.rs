@@ -6,6 +6,7 @@ use crate::{client::accept_tcp_handler, config::Config};
 
 mod ae;
 mod client;
+mod command;
 mod config;
 mod resp;
 
