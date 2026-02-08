@@ -160,12 +160,16 @@ impl EventLoop {
                 Some(fe) => (fe.readable, fe.writable),
                 None => continue,
             };
-            if let Some(read_cb) = readable && read_fds.is_set(fd) {
+            if let Some(read_cb) = readable
+                && read_fds.is_set(fd)
+            {
                 debug!("fd {} is readable", fd);
                 read_cb(self, fd);
             }
 
-            if let Some(write_cb) = writable && write_fds.is_set(fd) {
+            if let Some(write_cb) = writable
+                && write_fds.is_set(fd)
+            {
                 debug!("fd {} is writable", fd);
                 write_cb(self, fd);
             }

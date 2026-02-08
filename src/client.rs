@@ -1,11 +1,11 @@
+use crate::resp::handle_command;
+use crate::resp::{ParseResult, Parser, Serialize};
 use log::{debug, error, info};
 use std::{
     io::{Read, Write},
     net::TcpStream,
     os::fd::{AsRawFd, RawFd},
 };
-use crate::resp::{Parser, Serialize};
-use crate::resp::handle_command;
 
 pub struct Client {
     pub fd: RawFd,
@@ -70,9 +70,20 @@ pub fn read_from_client(el: &mut crate::ae::EventLoop, fd: RawFd) {
         }
         Ok(n) => {
             client.read_buffer.extend_from_slice(&buf[..n]);
-            while let Some(value) = client.parser.parse(&mut client.read_buffer) {
-                let response = handle_command(value);
-                client.write_buffer.extend_from_slice(&response.serialize());
+            loop {
+                match client.parser.parse(&mut client.read_buffer) {
+                    ParseResult::Complete(cmd) => {
+                        debug!("parsed command from client with fd {}: {:?}", fd, cmd);
+                        let response = handle_command(cmd);
+                        client.write_buffer.extend_from_slice(&response.serialize());
+                    }
+                    ParseResult::Incomplete => break,
+                    ParseResult::Error(e) => {
+                        error!("error parsing command from client with fd {}: {}", fd, e);
+                        client.closed = true;
+                        return;
+                    }
+                }
             }
             el.create_file_event(fd, None, Some(write_to_client));
         }
