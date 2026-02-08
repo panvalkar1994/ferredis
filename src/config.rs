@@ -21,7 +21,7 @@ impl Config {
 
         for line in contents.lines() {
             let line = line.trim();
-            
+
             // Skip empty lines and comments
             if line.is_empty() || line.starts_with('#') {
                 continue;

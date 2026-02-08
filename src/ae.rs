@@ -1,5 +1,5 @@
-use std::{collections::HashMap, os::fd::RawFd};
 use log::{debug, error};
+use std::{collections::HashMap, net::TcpListener, os::fd::RawFd};
 
 use crate::client::Client;
 
@@ -14,15 +14,14 @@ struct TimeVal {
     tv_usec: i64,
 }
 
-
 unsafe extern "C" {
     unsafe fn select(
         nfds: i32,
         readfds: *mut FdSet,
         writefds: *mut FdSet,
         exceptfds: *mut FdSet,
-        timeout: *mut TimeVal,      
-    )-> i32;
+        timeout: *mut TimeVal,
+    ) -> i32;
 }
 
 impl FdSet {
@@ -49,7 +48,6 @@ impl FdSet {
     }
 }
 
-
 pub type FileCallback = fn(&mut EventLoop, RawFd);
 
 #[derive(Default)]
@@ -63,19 +61,26 @@ pub struct EventLoop {
     pub file_events: HashMap<RawFd, FileEvent>,
     pub clients: HashMap<RawFd, Client>,
     pub stop: bool,
+    pub listener: TcpListener,
 }
 
 impl EventLoop {
-    pub fn new() -> Self {
+    pub fn new(listener: TcpListener) -> Self {
         EventLoop {
             file_events: HashMap::new(),
             clients: HashMap::new(),
             stop: false,
+            listener,
         }
     }
 
-    pub fn create_ae_event(&mut self, fd: RawFd, readable: Option<FileCallback>, writable: Option<FileCallback>) {
-        let fe =  self.file_events.entry(fd).or_insert(FileEvent::default());
+    pub fn create_ae_event(
+        &mut self,
+        fd: RawFd,
+        readable: Option<FileCallback>,
+        writable: Option<FileCallback>,
+    ) {
+        let fe = self.file_events.entry(fd).or_default();
         if readable.is_some() {
             fe.readable = readable;
         }
@@ -84,12 +89,17 @@ impl EventLoop {
         }
     }
 
-    pub fn create_file_event(&mut self, fd: RawFd, readable: Option<FileCallback>, writable: Option<FileCallback>) {
+    pub fn create_file_event(
+        &mut self,
+        fd: RawFd,
+        readable: Option<FileCallback>,
+        writable: Option<FileCallback>,
+    ) {
         self.create_ae_event(fd, readable, writable);
     }
 
     pub fn delete_ae_event(&mut self, fd: RawFd, readable: bool, writable: bool) {
-        if let Some(fe) = self.file_events.get_mut(&fd){
+        if let Some(fe) = self.file_events.get_mut(&fd) {
             if readable {
                 fe.readable = None;
             }
@@ -127,9 +137,15 @@ impl EventLoop {
             }
         }
 
-
-        let res = unsafe { 
-            select(max_fd + 1, &mut read_fds, &mut write_fds, std::ptr::null_mut(), std::ptr::null_mut()) };
+        let res = unsafe {
+            select(
+                max_fd + 1,
+                &mut read_fds,
+                &mut write_fds,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
         if res < 0 {
             error!("select error: {}", std::io::Error::last_os_error());
             return;
@@ -144,21 +160,19 @@ impl EventLoop {
                 Some(fe) => (fe.readable, fe.writable),
                 None => continue,
             };
-            if readable.is_some() && read_fds.is_set(fd) {
+            if let Some(read_cb) = readable && read_fds.is_set(fd) {
                 debug!("fd {} is readable", fd);
-                let read_cb = readable.unwrap();
                 read_cb(self, fd);
             }
-            
-            if writable.is_some() && write_fds.is_set(fd) {
+
+            if let Some(write_cb) = writable && write_fds.is_set(fd) {
                 debug!("fd {} is writable", fd);
-                let write_cb = writable.unwrap();
                 write_cb(self, fd);
             }
-
         }
 
-        let closed = self.clients
+        let closed = self
+            .clients
             .iter()
             .filter(|(_, c)| c.closed)
             .map(|(fd, _)| *fd)

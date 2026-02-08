@@ -4,7 +4,7 @@ pub enum RESPValue {
     Array(Vec<RESPValue>),
     Integer(i64),
     Error(String),
-    Null
+    Null,
 }
 
 trait Serialize {
@@ -15,14 +15,15 @@ impl Serialize for RESPValue {
     fn serialize(&self) -> Vec<u8> {
         match self {
             RESPValue::SimpleString(s) => {
-                let mut result = Vec::with_capacity(1+s.len()+2);
+                let mut result = Vec::with_capacity(1 + s.len() + 2);
                 result.push(b'+');
                 result.extend_from_slice(s.as_bytes());
                 result.extend_from_slice(b"\r\n");
                 result
             }
             RESPValue::BulkString(bytes) => {
-                let mut result = Vec::with_capacity(1+bytes.len().to_string().len()+2+bytes.len()+2);
+                let mut result =
+                    Vec::with_capacity(1 + bytes.len().to_string().len() + 2 + bytes.len() + 2);
                 result.push(b'$');
                 result.extend_from_slice(bytes.len().to_string().as_bytes());
                 result.extend_from_slice(b"\r\n");
@@ -41,19 +42,19 @@ impl Serialize for RESPValue {
                 result
             }
             RESPValue::Integer(n) => {
-                let mut result = Vec::with_capacity(1+n.to_string().len()+2);
+                let mut result = Vec::with_capacity(1 + n.to_string().len() + 2);
                 result.push(b':');
                 result.extend_from_slice(n.to_string().as_bytes());
                 result.extend_from_slice(b"\r\n");
                 result
-            },
+            }
             RESPValue::Error(s) => {
-                let mut result = Vec::with_capacity(1+s.len()+2);
+                let mut result = Vec::with_capacity(1 + s.len() + 2);
                 result.push(b'-');
                 result.extend_from_slice(s.as_bytes());
                 result.extend_from_slice(b"\r\n");
                 result
-            },
+            }
             RESPValue::Null => b"$-1\r\n".to_vec(),
         }
     }
@@ -98,7 +99,7 @@ impl Parser {
             // Remove parsed data from buffer
             self.buffer.drain(0..self.pos);
             self.pos = 0;
-        }else{
+        } else {
             // If parsing failed, we might have incomplete data, so we keep it in the buffer
             self.pos = prev_pos;
         }
@@ -123,12 +124,12 @@ impl Parser {
             b':' => {
                 self.next(); // consume ':'
                 self.parse_length().map(|n| RESPValue::Integer(n as i64))
-            },
-            b'-'=>{
+            }
+            b'-' => {
                 self.next(); // consume '-'
                 self.parse_error()
-            },
-            _=> None,
+            }
+            _ => None,
         };
 
         if result.is_some() {
@@ -146,8 +147,8 @@ impl Parser {
             if byte == b'\r' {
                 if self.peek() == Some(b'\n') {
                     self.next(); // consume '\n'
-                    return String::from_utf8(result).ok().map(RESPValue::Error)
-                }else{
+                    return String::from_utf8(result).ok().map(RESPValue::Error);
+                } else {
                     // Invalid error string, should end with \r\n
                     return None;
                 }
@@ -163,8 +164,8 @@ impl Parser {
             if byte == b'\r' {
                 if self.peek() == Some(b'\n') {
                     self.next(); // consume '\n'
-                    return String::from_utf8(result).ok().map(RESPValue::SimpleString)
-                }else{
+                    return String::from_utf8(result).ok().map(RESPValue::SimpleString);
+                } else {
                     // Invalid simple string, should end with \r\n
                     return None;
                 }
@@ -180,8 +181,8 @@ impl Parser {
             if byte == b'\r' {
                 if self.peek() == Some(b'\n') {
                     self.next(); // consume '\n'
-                    return String::from_utf8(length_str).ok()?.parse::<i32>().ok()
-                }else{
+                    return String::from_utf8(length_str).ok()?.parse::<i32>().ok();
+                } else {
                     // Invalid length, should end with \r\n
                     return None;
                 }
@@ -288,7 +289,7 @@ mod tests {
         let result = parser.parse(b"$-1\r\n");
         assert!(result.is_some());
         match result.unwrap() {
-            RESPValue::Null => {},
+            RESPValue::Null => {}
             _ => panic!("Expected Null"),
         }
     }
@@ -342,7 +343,7 @@ mod tests {
         let result = parser.parse(b"*-1\r\n");
         assert!(result.is_some());
         match result.unwrap() {
-            RESPValue::Null => {},
+            RESPValue::Null => {}
             _ => panic!("Expected Null"),
         }
     }
@@ -421,7 +422,7 @@ mod tests {
             RESPValue::SimpleString(s) => assert_eq!(s, "OK"),
             _ => panic!("Expected SimpleString"),
         }
-        
+
         let result2 = parser.parse(b"");
         assert!(result2.is_some());
         match result2.unwrap() {

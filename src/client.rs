@@ -1,7 +1,9 @@
+use log::{debug, error, info};
 use std::{
-    io::{Read, Write}, net::{TcpListener, TcpStream}, os::fd::{AsRawFd, FromRawFd, RawFd}
+    io::{Read, Write},
+    net::TcpStream,
+    os::fd::{AsRawFd, RawFd},
 };
-use log::{info, debug, error};
 
 pub struct Client {
     pub fd: RawFd,
@@ -24,10 +26,9 @@ impl Client {
     }
 }
 
-pub fn accept_tcp_handler(el: &mut crate::ae::EventLoop, fd: RawFd) {
-    let listener = unsafe { TcpListener::from_raw_fd(fd) };
+pub fn accept_tcp_handler(el: &mut crate::ae::EventLoop, _fd: RawFd) {
     loop {
-        match listener.accept() {
+        match el.listener.accept() {
             Ok((stream, addr)) => {
                 info!("accepted connection from {}", addr);
                 stream.set_nonblocking(true).unwrap();
@@ -46,8 +47,6 @@ pub fn accept_tcp_handler(el: &mut crate::ae::EventLoop, fd: RawFd) {
             }
         }
     }
-
-    std::mem::forget(listener);
 }
 
 pub fn read_from_client(el: &mut crate::ae::EventLoop, fd: RawFd) {
@@ -64,7 +63,7 @@ pub fn read_from_client(el: &mut crate::ae::EventLoop, fd: RawFd) {
         Ok(0) => {
             info!("client with fd {} closed connection", fd);
             client.closed = true;
-        },
+        }
         Ok(n) => {
             debug!("read {} bytes from client with fd {}", n, fd);
             client.read_buffer.extend_from_slice(&buf[..n]);
@@ -76,13 +75,12 @@ pub fn read_from_client(el: &mut crate::ae::EventLoop, fd: RawFd) {
         }
         Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
             // No more data to read
-        },
+        }
         Err(e) => {
             error!("error reading from client with fd {}: {}", fd, e);
             client.closed = true;
         }
     }
-
 }
 
 pub fn write_to_client(el: &mut crate::ae::EventLoop, fd: RawFd) {
@@ -99,7 +97,7 @@ pub fn write_to_client(el: &mut crate::ae::EventLoop, fd: RawFd) {
         return;
     }
 
-    match client.stream.write(&client.write_buffer){
+    match client.stream.write(&client.write_buffer) {
         Ok(n) => {
             debug!("wrote {} bytes to client with fd {}", n, fd);
             client.write_buffer.drain(..n);
