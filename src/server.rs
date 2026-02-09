@@ -5,26 +5,36 @@ use std::{
     os::fd::{AsRawFd, RawFd},
 };
 
-use crate::{ae::EventLoop, client::Client, command::handle_ping, config::Config, resp::RESPValue};
+use crate::{
+    ae::EventLoop,
+    client::Client,
+    command::{CommandFlags, build_command_table},
+    config::Config,
+    resp::RESPValue,
+};
 use crate::{ae::Events, resp::serialize::Serialize};
 use log::{debug, error, info};
+
 pub struct Server {
     pub config: Config,
     pub clients: HashMap<RawFd, Client>,
     pub event_loop: EventLoop,
     pub listener_fd: RawFd,
+    pub commands: HashMap<&'static str, crate::command::Command>,
 }
 
 impl Server {
     pub fn new(config: Config, listener: TcpListener) -> Self {
         let listener_fd = listener.as_raw_fd();
         listener.set_nonblocking(true).unwrap();
+        let commands = build_command_table();
         let event_loop = EventLoop::new(listener);
         Server {
             config,
             clients: HashMap::new(),
             event_loop,
             listener_fd,
+            commands,
         }
     }
 
@@ -52,6 +62,23 @@ impl Server {
                 }
             }
         }
+
+        // Clean up closed clients
+        let closed_fds: Vec<RawFd> = self
+            .clients
+            .iter()
+            .filter_map(|(&fd, client)| if client.closed { Some(fd) } else { None })
+            .collect();
+
+        for fd in closed_fds {
+            self.close_client(fd);
+            debug!("Closed connection with fd {}", fd);
+        }
+    }
+
+    fn close_client(&mut self, fd: RawFd) {
+        self.event_loop.delete_ae_event(fd, true, true);
+        self.clients.remove(&fd);
     }
 
     pub fn accept(&mut self, _fd: RawFd) {
@@ -89,9 +116,7 @@ impl Server {
         let parsed_cmds = client.get_parsed_cmds();
 
         for cmd in parsed_cmds {
-            let client = self.clients.get_mut(&fd).unwrap();
-            let config = &self.config;
-            let response = Server::handle_command(config, client, cmd);
+            let response = self.dispatch(fd, cmd);
 
             let serialized = response.serialize();
 
@@ -137,56 +162,52 @@ impl Server {
         }
     }
 
-    pub fn handle_command(
-        config: &Config,
-        client: &mut Client,
-        cmd: crate::resp::RESPValue,
-    ) -> crate::resp::RESPValue {
-        match cmd {
-            RESPValue::Array(mut items) => {
-                if items.is_empty() {
-                    return RESPValue::Error("ERR empty command".to_string());
-                }
-                let command = match items.remove(0) {
-                    RESPValue::BulkString(bytes) => {
-                        String::from_utf8_lossy(&bytes).to_ascii_uppercase()
-                    }
-                    _ => return RESPValue::Error("ERR expected bulk string command".to_string()),
-                };
-                match command.as_str() {
-                    "PING" => handle_ping(items),
-                    "AUTH" => Server::handle_auth(config, client, items),
-                    _ => RESPValue::Error(format!("ERR unknown command '{}'", command)),
-                }
-            }
-            _ => RESPValue::Error("ERR expected array of command".to_string()),
-        }
-        // Placeholder for command handling logic
-    }
+    fn dispatch(&mut self, client_fd: RawFd, cmd: RESPValue) -> RESPValue {
+        let client = self.clients.get_mut(&client_fd).unwrap();
+        let mut items = match cmd {
+            RESPValue::Array(items) => items,
+            _ => return RESPValue::Error("ERR expected array of command".to_string()),
+        };
 
-    fn handle_auth(config: &Config, client: &mut Client, items: Vec<RESPValue>) -> RESPValue {
-        if items.len() != 1 {
-            return RESPValue::Error(
-                "ERR wrong number of arguments for 'AUTH' command".to_string(),
-            );
+        let name = match items.remove(0) {
+            RESPValue::BulkString(bytes) => String::from_utf8_lossy(&bytes).to_ascii_uppercase(),
+            _ => return RESPValue::Error("ERR expected bulk string command".to_string()),
+        };
+
+        let cmd_def = match self.commands.get(name.as_str()) {
+            Some(cmd) => cmd,
+            None => return RESPValue::Error(format!("ERR unknown command '{}'", name)),
+        };
+
+        // auth needed
+        if !client.authenticated && cmd_def.flags.contains(CommandFlags::NEEDS_AUTH) {
+            return RESPValue::Error("NOAUTH Authentication required.".to_string());
         }
-        match &items[0] {
-            RESPValue::BulkString(bytes) => {
-                let password = String::from_utf8_lossy(bytes);
-                if let Some(ref required_pass) = config.requirepass {
-                    if password == *required_pass {
-                        client.authenticated = true;
-                        RESPValue::SimpleString("OK".to_string())
-                    } else {
-                        RESPValue::Error("ERR invalid password".to_string())
-                    }
-                } else {
-                    RESPValue::Error("ERR no password is set".to_string())
-                }
+
+        let argc = items.len() + 1; // +1 for command name
+
+        if cmd_def.arity > 0 {
+            if argc != cmd_def.arity as usize {
+                return RESPValue::Error(format!(
+                    "ERR wrong number of arguments for '{}' command",
+                    name
+                ));
             }
-            _ => RESPValue::Error(
-                "ERR argument for 'AUTH' must be bulk string or simple string".to_string(),
-            ),
+        } else {
+            if argc < (-cmd_def.arity) as usize {
+                return RESPValue::Error(format!(
+                    "ERR wrong number of arguments for '{}' command",
+                    name
+                ));
+            }
         }
+
+        let mut ctx = crate::command::CommandCtx {
+            config: &self.config,
+            client,
+            args: items,
+        };
+
+        (cmd_def.handler)(&mut ctx)
     }
 }
