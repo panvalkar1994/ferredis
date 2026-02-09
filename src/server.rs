@@ -181,6 +181,7 @@ impl Server {
             _ => return RESPValue::Error("ERR expected bulk string command".to_string()),
         };
 
+
         let cmd_def = match self.commands.get(name.as_str()) {
             Some(cmd) => cmd,
             None => return RESPValue::Error(format!("ERR unknown command '{}'", name)),
@@ -218,4 +219,5 @@ impl Server {
 
         (cmd_def.handler)(&mut ctx)
     }
+
 }
