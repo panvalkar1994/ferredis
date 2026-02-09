@@ -74,8 +74,7 @@ impl Parser {
             }
             Some(b':') => {
                 self.next(buf); // consume ':'
-                self.parse_length(buf)
-                    .map(|n| RESPValue::Integer(n as i64))
+                self.parse_length(buf).map(|n| RESPValue::Integer(n as i64))
             }
             Some(b'-') => {
                 self.next(buf); // consume '-'

@@ -1,14 +1,15 @@
-use std::{net::TcpListener, os::fd::AsRawFd};
+use std::net::TcpListener;
 
 use log::info;
 
-use crate::{client::accept_tcp_handler, config::Config};
+use crate::{config::Config, server::Server};
 
 mod ae;
 mod client;
 mod command;
 mod config;
 mod resp;
+mod server;
 
 fn main() {
     env_logger::init();
@@ -19,9 +20,10 @@ fn main() {
         version, config.address, config.port
     );
     let listener = TcpListener::bind(format!("{}:{}", config.address, config.port)).unwrap();
-    let fd = listener.as_raw_fd();
     listener.set_nonblocking(true).unwrap();
-    let mut ae = ae::EventLoop::new(listener);
-    ae.create_file_event(fd, Some(accept_tcp_handler), None);
-    ae.run();
+    let mut server = server::Server::new(config, listener);
+    server
+        .event_loop
+        .create_file_event(server.listener_fd, Some(Server::accept), None);
+    server.run();
 }

@@ -1,13 +1,14 @@
 mod parser;
-mod serialize;
+pub mod serialize;
 mod value;
 
 pub use parser::Parser;
-pub use serialize::Serialize;
 pub use value::{ParseResult, RESPValue};
 
 #[cfg(test)]
 mod tests {
+    use crate::resp::serialize::Serialize;
+
     use super::*;
 
     #[test]

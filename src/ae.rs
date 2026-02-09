@@ -1,7 +1,7 @@
-use log::{debug, error};
+use log::error;
 use std::{collections::HashMap, net::TcpListener, os::fd::RawFd};
 
-use crate::client::Client;
+use crate::server;
 
 #[repr(C)]
 struct FdSet {
@@ -12,6 +12,11 @@ struct FdSet {
 struct TimeVal {
     tv_sec: i64,
     tv_usec: i64,
+}
+
+pub enum Events {
+    Readable(RawFd),
+    Writable(RawFd),
 }
 
 unsafe extern "C" {
@@ -48,7 +53,7 @@ impl FdSet {
     }
 }
 
-pub type FileCallback = fn(&mut EventLoop, RawFd);
+pub type FileCallback = fn(&mut server::Server, RawFd);
 
 #[derive(Default)]
 pub struct FileEvent {
@@ -59,7 +64,6 @@ pub struct FileEvent {
 pub struct EventLoop {
     // Placeholder for event loop state
     pub file_events: HashMap<RawFd, FileEvent>,
-    pub clients: HashMap<RawFd, Client>,
     pub stop: bool,
     pub listener: TcpListener,
 }
@@ -68,7 +72,6 @@ impl EventLoop {
     pub fn new(listener: TcpListener) -> Self {
         EventLoop {
             file_events: HashMap::new(),
-            clients: HashMap::new(),
             stop: false,
             listener,
         }
@@ -112,14 +115,7 @@ impl EventLoop {
         };
     }
 
-    pub fn run(&mut self) {
-        debug!("Event loop started, stop: {}", self.stop);
-        while !self.stop {
-            self.process_events();
-        }
-    }
-
-    pub fn process_events(&mut self) {
+    pub fn poll(&self) -> Vec<Events> {
         let mut read_fds = FdSet::new();
         let mut write_fds = FdSet::new();
 
@@ -148,44 +144,18 @@ impl EventLoop {
         };
         if res < 0 {
             error!("select error: {}", std::io::Error::last_os_error());
-            return;
+            return Vec::new();
         }
 
-        debug!("select returned {}, stop: {}", res, self.stop);
-
-        let fds: Vec<RawFd> = self.file_events.keys().cloned().collect();
-        debug!("Processing events for fds: {:?}", fds);
-        for fd in fds {
-            let (readable, writable) = match self.file_events.get(&fd) {
-                Some(fe) => (fe.readable, fe.writable),
-                None => continue,
-            };
-            if let Some(read_cb) = readable
-                && read_fds.is_set(fd)
-            {
-                debug!("fd {} is readable", fd);
-                read_cb(self, fd);
+        let mut events = Vec::new();
+        for (fd, fe) in &self.file_events {
+            if fe.readable.is_some() && read_fds.is_set(*fd) {
+                events.push(Events::Readable(*fd));
             }
-
-            if let Some(write_cb) = writable
-                && write_fds.is_set(fd)
-            {
-                debug!("fd {} is writable", fd);
-                write_cb(self, fd);
+            if fe.writable.is_some() && write_fds.is_set(*fd) {
+                events.push(Events::Writable(*fd));
             }
         }
-
-        let closed = self
-            .clients
-            .iter()
-            .filter(|(_, c)| c.closed)
-            .map(|(fd, _)| *fd)
-            .collect::<Vec<RawFd>>();
-        for fd in closed {
-            debug!("Cleaning up client {}", fd);
-            // remove is done is delete_ae_event if both callbacks are None
-            self.delete_ae_event(fd, true, true);
-            self.clients.remove(&fd);
-        }
+        events
     }
 }

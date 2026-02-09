@@ -5,6 +5,7 @@ use std::path::Path;
 pub struct Config {
     pub address: String,
     pub port: u16,
+    pub requirepass: Option<String>,
 }
 
 impl Config {
@@ -12,6 +13,7 @@ impl Config {
         Config {
             address: "127.0.0.1".to_string(),
             port: 6380,
+            requirepass: None,
         }
     }
 
@@ -38,6 +40,9 @@ impl Config {
                         if let Ok(port) = parts[1].parse::<u16>() {
                             config.port = port;
                         }
+                    }
+                    "requirepass" => {
+                        config.requirepass = Some(parts[1].to_string());
                     }
                     _ => {
                         // Ignore unknown configuration options
