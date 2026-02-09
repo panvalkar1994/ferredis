@@ -181,7 +181,6 @@ impl Server {
             _ => return RESPValue::Error("ERR expected bulk string command".to_string()),
         };
 
-
         let cmd_def = match self.commands.get(name.as_str()) {
             Some(cmd) => cmd,
             None => return RESPValue::Error(format!("ERR unknown command '{}'", name)),
@@ -201,13 +200,11 @@ impl Server {
                     name
                 ));
             }
-        } else {
-            if argc < (-cmd_def.arity) as usize {
-                return RESPValue::Error(format!(
-                    "ERR wrong number of arguments for '{}' command",
-                    name
-                ));
-            }
+        } else if argc < (-cmd_def.arity) as usize {
+            return RESPValue::Error(format!(
+                "ERR wrong number of arguments for '{}' command",
+                name
+            ));
         }
 
         let mut ctx = crate::command::CommandCtx {
@@ -219,5 +216,4 @@ impl Server {
 
         (cmd_def.handler)(&mut ctx)
     }
-
 }

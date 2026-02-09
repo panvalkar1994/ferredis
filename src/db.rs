@@ -21,8 +21,6 @@ pub enum Value {
 const TTL_KEY_NOT_FOUND: i64 = -2;
 const TTL_NO_EXPIRE: i64 = -1;
 
-
-
 impl DB {
     pub fn new() -> Self {
         DB {
@@ -49,7 +47,15 @@ impl DB {
     }
 
     pub fn insert(&mut self, key: String, value: Value) -> Option<Value> {
-        self.data.insert(key, Entry { value, expires_at: None }).map(|entry| entry.value)   
+        self.data
+            .insert(
+                key,
+                Entry {
+                    value,
+                    expires_at: None,
+                },
+            )
+            .map(|entry| entry.value)
     }
 
     pub fn remove(&mut self, key: &str) -> Option<Value> {
@@ -69,7 +75,7 @@ impl DB {
         }
     }
 
-    pub fn ttl(&mut self, key: &str) -> i64     {
+    pub fn ttl(&mut self, key: &str) -> i64 {
         match self.data.get(key) {
             Some(entry) => {
                 if let Some(expires_at) = entry.expires_at {
@@ -84,7 +90,7 @@ impl DB {
                     TTL_NO_EXPIRE
                 }
             }
-            None => TTL_KEY_NOT_FOUND
+            None => TTL_KEY_NOT_FOUND,
         }
     }
 
@@ -103,7 +109,7 @@ impl DB {
                     TTL_NO_EXPIRE
                 }
             }
-            None => TTL_KEY_NOT_FOUND
+            None => TTL_KEY_NOT_FOUND,
         }
     }
 
