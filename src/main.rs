@@ -8,6 +8,7 @@ mod ae;
 mod client;
 mod command;
 mod config;
+mod db;
 mod resp;
 mod server;
 

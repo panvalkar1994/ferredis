@@ -10,6 +10,7 @@ use crate::{
     client::Client,
     command::{CommandFlags, build_command_table},
     config::Config,
+    db::DB,
     resp::RESPValue,
 };
 use crate::{ae::Events, resp::serialize::Serialize};
@@ -21,6 +22,11 @@ pub struct Server {
     pub event_loop: EventLoop,
     pub listener_fd: RawFd,
     pub commands: HashMap<&'static str, crate::command::Command>,
+    pub db: DB, // Simple in-memory key-value store
+}
+
+enum Value {
+    String(Vec<u8>),
 }
 
 impl Server {
@@ -35,6 +41,7 @@ impl Server {
             event_loop,
             listener_fd,
             commands,
+            db: DB::new(),
         }
     }
 
@@ -206,6 +213,7 @@ impl Server {
             config: &self.config,
             client,
             args: items,
+            db: &mut self.db,
         };
 
         (cmd_def.handler)(&mut ctx)

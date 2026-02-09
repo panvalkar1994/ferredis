@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::{client::Client, config::Config, resp::RESPValue};
+use crate::{client::Client, config::Config, db::{DB, Value}, resp::RESPValue};
 
 bitflags::bitflags! {
     pub struct CommandFlags: u32 {
@@ -14,6 +14,7 @@ pub struct CommandCtx<'c> {
     pub config: &'c Config,
     pub client: &'c mut Client,
     pub args: Vec<RESPValue>,
+    pub db: &'c mut DB,
 }
 
 pub type CommandFn = fn(&mut CommandCtx) -> RESPValue;
@@ -43,6 +44,45 @@ pub fn build_command_table() -> HashMap<&'static str, Command> {
             arity: 2,
             flags: CommandFlags::empty(),
             handler: |ctx| crate::command::handle_auth(ctx),
+        },
+    );
+    commands.insert(
+        "SET",
+        Command {
+            name: "SET",
+            arity: -3,
+            flags: CommandFlags::NEEDS_DB | CommandFlags::NEEDS_AUTH,
+            handler: handle_set,
+        },
+    );
+
+    commands.insert(
+        "GET",
+        Command {
+            name: "GET",
+            arity: 2,
+            flags: CommandFlags::NEEDS_DB | CommandFlags::NEEDS_AUTH,
+            handler: handle_get,
+        },
+    );
+
+    commands.insert(
+        "DEL",
+        Command {
+            name: "DEL",
+            arity: -2,
+            flags: CommandFlags::NEEDS_DB | CommandFlags::NEEDS_AUTH,
+            handler: handle_delete,
+        },
+    );
+
+    commands.insert(
+        "EXISTS",
+        Command {
+            name: "EXISTS",
+            arity: -2,
+            flags: CommandFlags::NEEDS_DB | CommandFlags::NEEDS_AUTH,
+            handler: handle_exists,
         },
     );
     // Add more commands here
@@ -91,4 +131,63 @@ fn handle_auth(ctx: &mut CommandCtx) -> RESPValue {
             "ERR argument for 'AUTH' must be bulk string or simple string".to_string(),
         ),
     }
+}
+
+fn handle_set(ctx: &mut CommandCtx) -> RESPValue {
+    let key = match &ctx.args[0] {
+        RESPValue::BulkString(bytes) => String::from_utf8_lossy(bytes).to_string(),
+        _ => return RESPValue::Error("ERR argument for 'SET' must be bulk string".to_string()),
+    };
+    let value = match &ctx.args[1] {
+        RESPValue::BulkString(bytes) => String::from_utf8_lossy(bytes).to_string(),
+        _ => return RESPValue::Error("ERR argument for 'SET' must be bulk string".to_string()),
+    };
+    ctx.db.data.insert(key, Value::String(value));
+    RESPValue::SimpleString("OK".to_string())
+}
+
+fn handle_get(ctx: &mut CommandCtx) -> RESPValue {
+    let key = match &ctx.args[0] {
+        RESPValue::BulkString(bytes) => String::from_utf8_lossy(bytes).to_string(),
+        _ => return RESPValue::Error("ERR argument for 'GET' must be bulk string".to_string()),
+    };
+    match ctx.db.data.get(&key) {
+        Some(Value::String(val)) => RESPValue::BulkString(val.as_bytes().to_vec()),
+        None => RESPValue::Null,
+    }
+}
+
+fn handle_delete(ctx: &mut CommandCtx) -> RESPValue {
+    let mut deleted = 0;
+    for arg in &ctx.args {
+        let key = match arg {
+            RESPValue::BulkString(bytes) => String::from_utf8_lossy(bytes).to_string(),
+            _ => return RESPValue::Error("ERR wrong number of arguments for 'DEL' command".to_string()),
+        };
+        if ctx.db.data.remove(&key).is_some() {
+            deleted += 1;
+        }
+    }
+    RESPValue::Integer(deleted)
+}
+
+fn handle_exists(ctx: &mut CommandCtx) -> RESPValue {
+    let mut exists_count = 0;
+
+    for arg in &ctx.args {
+        let key = match arg {
+            RESPValue::BulkString(bytes) => String::from_utf8_lossy(bytes).to_string(),
+            _ => {
+                return RESPValue::Error(
+                    "ERR argument for 'EXISTS' must be bulk string".to_string()
+                )
+            }
+        };
+
+        if ctx.db.data.contains_key(&key) {
+            exists_count += 1;
+        }
+    }
+
+    RESPValue::Integer(exists_count)
 }
