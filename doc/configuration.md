@@ -49,7 +49,7 @@ When set, clients must authenticate using the `AUTH` command before executing an
 ## Example Configuration
 
 ```properties
-# Redis-Rust configuration file
+# Ferredis configuration file
 
 # Network configuration
 # Bind to localhost only (default)

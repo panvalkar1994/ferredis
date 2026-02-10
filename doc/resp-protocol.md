@@ -2,7 +2,7 @@
 
 ## Overview
 
-RESP (REdis Serialization Protocol) is a simple protocol used for communication between Redis clients and the server. Redis-Rust implements RESP version 2.
+RESP (REdis Serialization Protocol) is a simple protocol used for communication between Redis clients and the server. Ferredis implements RESP version 2.
 
 ## Data Types
 

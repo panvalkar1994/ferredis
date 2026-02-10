@@ -2,7 +2,7 @@
 
 ## System Overview
 
-Redis-Rust follows a single-threaded, event-driven architecture similar to the original Redis design. This provides simplicity and eliminates the need for synchronization primitives.
+Ferredis follows a single-threaded, event-driven architecture similar to the original Redis design. This provides simplicity and eliminates the need for synchronization primitives.
 
 ```
                     ┌─────────────────────────────────────────┐

@@ -44,7 +44,7 @@ RUST_LOG=debug cargo run
 
 ```bash
 # Run the release binary
-./target/release/redis-rust
+./target/release/ferredis
 
 # Or with cargo
 cargo run --release

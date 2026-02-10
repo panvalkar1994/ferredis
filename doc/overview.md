@@ -1,8 +1,8 @@
 # Overview
 
-## What is Redis-Rust?
+## What is Ferredis?
 
-Redis-Rust is a lightweight implementation of a Redis-compatible server written in Rust. It provides core Redis functionality for learning purposes, development environments, or embedded use cases where a full Redis installation is not required.
+Ferredis is a lightweight implementation of a Redis-compatible server written in Rust, named after Ferris the crab 🦀. It provides core Redis functionality for learning purposes, development environments, or embedded use cases where a full Redis installation is not required.
 
 ## Design Goals
 

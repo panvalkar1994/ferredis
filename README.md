@@ -1,6 +1,6 @@
-# Redis-Rust
+# Ferredis
 
-A lightweight Redis server implementation written in Rust. This project implements core Redis functionality including the RESP protocol, command processing, key-value storage with TTL support, and authentication.
+A lightweight Redis server implementation written in Rust, named after Ferris the crab 🦀. This project implements core Redis functionality including the RESP protocol, command processing, key-value storage with TTL support, and authentication.
 
 ## Quick Start
 
@@ -29,7 +29,7 @@ redis-cli -p 6381
 ## Project Structure
 
 ```
-redis-rust/
+ferredis/
 ├── Cargo.toml           # Project configuration
 ├── redis.conf           # Server configuration file
 ├── doc/                 # Documentation

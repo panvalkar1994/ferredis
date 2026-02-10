@@ -1,6 +1,6 @@
 # Supported Commands
 
-This document describes all Redis commands implemented in Redis-Rust.
+This document describes all Redis commands implemented in Ferredis.
 
 ## Command Flags
 
