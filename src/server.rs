@@ -16,17 +16,16 @@ use crate::{
 use crate::{ae::Events, resp::serialize::Serialize};
 use log::{debug, error, info};
 
+const ACTIVE_EXPIRE_CYCLE_INTERVAL: std::time::Duration = std::time::Duration::from_millis(100);
+
 pub struct Server {
     pub config: Config,
     pub clients: HashMap<RawFd, Client>,
     pub event_loop: EventLoop,
     pub listener_fd: RawFd,
     pub commands: HashMap<&'static str, crate::command::Command>,
-    pub db: DB, // Simple in-memory key-value store
-}
-
-enum Value {
-    String(Vec<u8>),
+    pub db: DB,                                // Simple in-memory key-value store
+    pub last_expire_check: std::time::Instant, // For periodic expiration checks
 }
 
 impl Server {
@@ -42,6 +41,7 @@ impl Server {
             listener_fd,
             commands,
             db: DB::new(),
+            last_expire_check: std::time::Instant::now(),
         }
     }
 
@@ -80,6 +80,11 @@ impl Server {
         for fd in closed_fds {
             self.close_client(fd);
             debug!("Closed connection with fd {}", fd);
+        }
+
+        if self.last_expire_check.elapsed() >= ACTIVE_EXPIRE_CYCLE_INTERVAL {
+            self.db.clean_expired_keys();
+            self.last_expire_check = std::time::Instant::now();
         }
     }
 

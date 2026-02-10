@@ -13,9 +13,11 @@ fn extract_bulk_string(val: &RESPValue) -> Option<String> {
 
 fn parse_int_arg(args: &[RESPValue], index: usize) -> Result<u64, RESPValue> {
     match args.get(index) {
-        Some(RESPValue::BulkString(bytes)) => String::from_utf8_lossy(bytes)
-            .parse::<u64>()
-            .map_err(|_| RESPValue::Error("ERR value is not an integer or out of range".to_string())),
+        Some(RESPValue::BulkString(bytes)) => {
+            String::from_utf8_lossy(bytes).parse::<u64>().map_err(|_| {
+                RESPValue::Error("ERR value is not an integer or out of range".to_string())
+            })
+        }
         Some(_) => Err(RESPValue::Error("ERR syntax error".to_string())),
         None => Err(RESPValue::Error("ERR syntax error".to_string())),
     }

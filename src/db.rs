@@ -134,4 +134,27 @@ impl DB {
             false
         }
     }
+
+    pub fn clean_expired_keys(&mut self) {
+        let now = Instant::now();
+        let expired_keys: Vec<String> = self
+            .data
+            .iter()
+            .filter_map(|(key, entry)| {
+                if let Some(expires_at) = entry.expires_at {
+                    if now >= expires_at {
+                        Some(key.clone())
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            })
+            .collect();
+
+        for key in expired_keys {
+            self.data.remove(&key);
+        }
+    }
 }
